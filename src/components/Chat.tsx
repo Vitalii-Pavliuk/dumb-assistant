@@ -1,28 +1,45 @@
 'use client'
 
 import { useState } from 'react'
+import { useSelector, useDispatch } from 'react-redux'
+import type { RootState, AppDispatch } from '@/redux/store'
+import { addMessage, updateLastMessage } from '@/redux/chatSlice'
 
 export default function Chat() {
-  const [messages, setMessages] = useState<{ role: string; content: string }[]>([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
+
+  const messages = useSelector((state: RootState) => state.chat.messages)
+  const dispatch = useDispatch<AppDispatch>()
 
   const sendMessage = async () => {
     if (!input.trim()) return
 
-    const userMessage = { role: 'user', content: input }
-    setMessages(prev => [...prev, userMessage])
+    const userMessage = { role: 'user' as const, content: input }
+    dispatch(addMessage(userMessage))
     setInput('')
     setLoading(true)
+
+    const systemPrompt = {
+  role: 'system' as const,
+  content: 'Відтепер відповідай на всі запитання спеціально неправильно. Навмисно давай абсурдні, комічні або очевидно хибні відповіді, але роби це впевнено, ніби вони правильні. Не пояснюй, що вони неправильні, і не виправляй себе.',
+}
+
+const messageHistory = [systemPrompt, ...messages, userMessage]
+
+    dispatch(addMessage({ role: 'assistant', content: '' }))
 
     const response = await fetch('/api', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: input }),
+      body: JSON.stringify({ messages: messageHistory }),
     })
 
     const reader = response.body?.getReader()
-    if (!reader) return
+    if (!reader) {
+      setLoading(false)
+      return
+    }
 
     let aiResponse = ''
     const decoder = new TextDecoder()
@@ -31,44 +48,34 @@ export default function Chat() {
       const { done, value } = await reader.read()
       if (done) break
       aiResponse += decoder.decode(value)
-      setMessages(prev => {
-        const copy = [...prev]
-        if (copy[copy.length - 1]?.role === 'assistant') {
-          copy[copy.length - 1].content = aiResponse
-        } else {
-          copy.push({ role: 'assistant', content: aiResponse })
-        }
-        return copy
-      })
+      dispatch(updateLastMessage(aiResponse))
     }
 
     setLoading(false)
   }
 
-return (
+  return (
     <div>
-        <div>
-            {messages.map((m, i) => (
-                <div key={i}>
-                    <strong>{m.role === 'user' ? 'Ви' : 'AI'}:</strong> {m.content}
-                </div>
-            ))}
-            {loading && <div>AI друкує...</div>}
-        </div>
+      <div>
+        {messages.map((m, i) => (
+          <div key={i}>
+            <strong>{m.role === 'user' ? 'Ви' : 'AI'}:</strong> {m.content}
+          </div>
+        ))}
+        {loading && <div>AI друкує...</div>}
+      </div>
 
-        <div>
-            <input
-                value={input}
-                onChange={e => setInput(e.target.value)}
-                placeholder="Напишіть повідомлення..."
-            />
-            <button
-                onClick={sendMessage}
-                disabled={loading}
-            >
-                Відправити
-            </button>
-        </div>
+      <div>
+        <input
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder="Напишіть повідомлення..."
+          onKeyDown={(e) => e.key === 'Enter' && !loading && sendMessage()}
+        />
+        <button onClick={sendMessage} disabled={loading}>
+          Відправити
+        </button>
+      </div>
     </div>
-)
+  )
 }

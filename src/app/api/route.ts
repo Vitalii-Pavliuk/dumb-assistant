@@ -3,12 +3,16 @@ import ollama from 'ollama'
 
 export async function POST(req: NextRequest) {
   try {
-    const { message } = await req.json()
+    const { messages } = await req.json()
+
+    if (!messages || messages.length === 0) {
+      return NextResponse.json({ error: 'Повідомлення відсутні' }, { status: 400 })
+    }
 
     const response = await ollama.chat({
       model: 'mistral',
-      messages: [{ role: 'user', content: message }],
-      stream: true, 
+      messages: messages,
+      stream: true,
     })
 
     const encoder = new TextEncoder()
